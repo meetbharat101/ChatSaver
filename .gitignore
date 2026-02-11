@@ -1,0 +1,10 @@
+# Claude Code local config
+.claude/
+
+# Test output files
+*.pdf
+
+# Reference/debug files
+view-source_*.html
+error_log.txt
+chatgpt_chat.txt
