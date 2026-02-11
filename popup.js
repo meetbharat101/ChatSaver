@@ -10,76 +10,123 @@ const progressFill = document.getElementById('progressFill');
 const loginLink = document.getElementById('loginLink');
 const loginAnchor = document.getElementById('loginAnchor');
 
-// Login URLs per platform
-const LOGIN_URLS = {
-  chatgpt: 'https://chatgpt.com/auth/login',
-  claude: 'https://claude.ai/login',
-  gemini: 'https://accounts.google.com/signin'
-};
-
-// Platform display names
-const PLATFORM_NAMES = {
-  chatgpt: 'ChatGPT',
-  claude: 'Claude',
-  gemini: 'Gemini'
+// Platform config
+const PLATFORMS = {
+  chatgpt: { name: 'ChatGPT', loginUrl: 'https://chatgpt.com/auth/login', patterns: ['chatgpt.com', 'chat.openai.com'] },
+  claude:  { name: 'Claude',  loginUrl: 'https://claude.ai/login',       patterns: ['claude.ai'] },
+  gemini:  { name: 'Gemini',  loginUrl: 'https://accounts.google.com/signin', patterns: ['gemini.google.com'] }
 };
 
 // State
 let currentPlatform = null;
-let isReady = false;
+let activeTabId = null;
 
-// On popup open, check the active tab platform
-async function checkPlatform() {
+// Detect platform from URL string
+function detectPlatform(url) {
+  if (!url) return null;
+  for (const [key, config] of Object.entries(PLATFORMS)) {
+    if (config.patterns.some(p => url.includes(p))) return key;
+  }
+  return null;
+}
+
+// On popup open — detect platform directly from tab URL
+async function init() {
   try {
-    const response = await chrome.runtime.sendMessage({ type: 'CHECK_PLATFORM' });
-    console.log('Platform check response:', response);
+    // Get active tab directly — no service worker needed
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    console.log('Active tab:', tab?.url);
 
-    if (response?.error) {
-      showError(response.error);
+    if (!tab?.url) {
+      showStatus('No active tab found.', 'error');
       return;
     }
 
-    if (!response?.platform) {
+    activeTabId = tab.id;
+    currentPlatform = detectPlatform(tab.url);
+
+    if (!currentPlatform) {
       platformBadge.textContent = 'Not detected';
-      statusArea.textContent = 'Navigate to ChatGPT, Claude, or Gemini to export a chat.';
+      showStatus('Navigate to ChatGPT, Claude, or Gemini to export a chat.');
       return;
     }
 
-    currentPlatform = response.platform;
-    const name = PLATFORM_NAMES[currentPlatform] || currentPlatform;
-
-    // Update badge
+    const name = PLATFORMS[currentPlatform].name;
     platformBadge.textContent = name;
     platformBadge.className = `platform-badge ${currentPlatform}`;
 
-    if (!response.loggedIn) {
-      statusArea.textContent = `You're not logged in to ${name}. Please log in first.`;
-      statusArea.className = 'status-area error';
+    showStatus(`${name} detected. Checking page...`);
+
+    // Inject content script and get status
+    const result = await injectAndRun(tab.id, 'getStatus', { platform: currentPlatform });
+    console.log('Status result:', result);
+
+    if (result?.error) {
+      showStatus(result.error, 'error');
+      return;
+    }
+
+    if (!result?.loggedIn) {
+      showStatus(`You're not logged in to ${name}. Please log in first.`, 'error');
       loginLink.style.display = 'block';
-      loginAnchor.href = LOGIN_URLS[currentPlatform] || '#';
+      loginAnchor.href = PLATFORMS[currentPlatform].loginUrl;
       return;
     }
 
-    if (response.messageCount === 0) {
-      statusArea.textContent = `${name} detected but no messages found. Start a conversation first.`;
+    if (result.messageCount === 0) {
+      showStatus(`${name} detected but no messages found. Start a conversation first.`);
       return;
     }
 
-    // Ready to export
-    isReady = true;
-    statusArea.textContent = `${name} detected — ${response.messageCount} message${response.messageCount !== 1 ? 's' : ''} found. Ready to export.`;
-    statusArea.className = 'status-area success';
+    // Ready!
+    showStatus(`${name} — ${result.messageCount} message${result.messageCount !== 1 ? 's' : ''} found. Ready to export.`, 'success');
     downloadBtn.disabled = false;
+
   } catch (error) {
-    console.error('Platform check failed:', error);
-    showError('Could not connect to the page. Try refreshing the tab.');
+    console.error('Init failed:', error);
+    showStatus(`Error: ${error.message}`, 'error');
   }
 }
 
-function showError(message) {
+// Inject content script and run a command
+async function injectAndRun(tabId, command, data = {}) {
+  // Inject html2pdf first (needed for export)
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ['lib/jspdf.umd.min.js']
+    });
+  } catch (e) {
+    console.log('html2pdf injection:', e.message);
+  }
+
+  // Inject content script
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ['content.js']
+    });
+  } catch (e) {
+    console.error('Content script injection failed:', e);
+    return { error: 'Cannot access this page. Try refreshing the tab.' };
+  }
+
+  // Execute the command via message
+  return new Promise((resolve) => {
+    chrome.tabs.sendMessage(tabId, { type: command, ...data }, (response) => {
+      if (chrome.runtime.lastError) {
+        console.error('Message error:', chrome.runtime.lastError.message);
+        resolve({ error: chrome.runtime.lastError.message });
+      } else {
+        resolve(response);
+      }
+    });
+  });
+}
+
+function showStatus(message, type = '') {
   statusArea.textContent = message;
-  statusArea.className = 'status-area error';
-  downloadBtn.disabled = true;
+  statusArea.className = `status-area${type ? ' ' + type : ''}`;
 }
 
 function setProgress(percent) {
@@ -89,44 +136,34 @@ function setProgress(percent) {
 
 // Download button click
 downloadBtn.addEventListener('click', async () => {
-  if (!isReady || !currentPlatform) return;
+  if (!currentPlatform || !activeTabId) return;
 
   downloadBtn.disabled = true;
   downloadBtn.textContent = 'Generating PDF...';
-  statusArea.textContent = 'Scraping chat and generating PDF...';
-  statusArea.className = 'status-area';
+  showStatus('Scraping chat and generating PDF...');
   setProgress(10);
 
   try {
-    const response = await chrome.runtime.sendMessage({ type: 'EXPORT_PDF' });
-    console.log('Export response:', response);
+    const result = await injectAndRun(activeTabId, 'exportPdf', { platform: currentPlatform });
+    console.log('Export result:', result);
 
-    if (response?.success) {
+    if (result?.success) {
       setProgress(100);
-      statusArea.textContent = 'PDF downloaded successfully!';
-      statusArea.className = 'status-area success';
+      showStatus('PDF downloaded successfully!', 'success');
       downloadBtn.textContent = 'Download as PDF';
       downloadBtn.disabled = false;
     } else {
-      showError(response?.error || 'PDF generation failed.');
+      showStatus(result?.error || 'PDF generation failed.', 'error');
       downloadBtn.textContent = 'Download as PDF';
+      downloadBtn.disabled = false;
     }
   } catch (error) {
     console.error('Export failed:', error);
-    showError(`Export failed: ${error.message}`);
+    showStatus(`Export failed: ${error.message}`, 'error');
     downloadBtn.textContent = 'Download as PDF';
-  }
-});
-
-// Listen for progress updates from content script
-chrome.runtime.onMessage.addListener((message) => {
-  if (message.type === 'EXPORT_PROGRESS') {
-    setProgress(message.percent || 50);
-    if (message.status) {
-      statusArea.textContent = message.status;
-    }
+    downloadBtn.disabled = false;
   }
 });
 
 // Initialize
-checkPlatform();
+init();
