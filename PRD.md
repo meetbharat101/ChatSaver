@@ -39,7 +39,7 @@
 - Tables and other structured content
 
 ### 4.5 Client-Side PDF Generation
-- Uses `html2pdf.js` (bundles html2canvas + jsPDF)
+- Uses `jsPDF` for direct PDF generation (CSP-safe, no iframes or canvas injection)
 - All processing happens in the browser — no data leaves the device
 - Styled output with clear user/assistant message distinction
 
