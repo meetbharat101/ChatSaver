@@ -46,6 +46,56 @@
     }
   }
 
+  // ── Image Extraction ───────────────────────────────────────
+
+  function extractImageSrcs(containerEl) {
+    const imgs = containerEl.querySelectorAll('img');
+    const srcs = [];
+    imgs.forEach(img => {
+      const src = img.src || img.getAttribute('src');
+      if (src && !src.startsWith('data:image/svg') && !src.includes('icon') && !src.includes('avatar')) {
+        srcs.push({ src, width: img.naturalWidth || img.width || 200, height: img.naturalHeight || img.height || 150 });
+      }
+    });
+    return srcs;
+  }
+
+  async function imageToBase64(src) {
+    try {
+      // If already a data URL, return as-is
+      if (src.startsWith('data:')) {
+        return src;
+      }
+      // Try fetching and converting via canvas
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      return new Promise((resolve) => {
+        img.onload = () => {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || img.width;
+            canvas.height = img.naturalHeight || img.height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            const dataUrl = canvas.toDataURL('image/png');
+            resolve(dataUrl);
+          } catch (e) {
+            console.log('ChatSaver: canvas toDataURL failed (CORS):', e.message);
+            resolve(null);
+          }
+        };
+        img.onerror = () => {
+          console.log('ChatSaver: image load failed:', src.substring(0, 80));
+          resolve(null);
+        };
+        img.src = src;
+      });
+    } catch (e) {
+      console.log('ChatSaver: imageToBase64 error:', e.message);
+      return null;
+    }
+  }
+
   // ── DOM Scraping ────────────────────────────────────────────────
 
   function scrapeChatGPT() {
@@ -63,7 +113,7 @@
         const contentEl = el.querySelector('.markdown, .whitespace-pre-wrap') || el;
         const html = contentEl.innerHTML?.trim();
         if (html && html.length > 1) {
-          messages.push({ role, html });
+          messages.push({ role, html, images: extractImageSrcs(contentEl) });
         }
       });
       return messages;
@@ -90,7 +140,7 @@
 
       const html = contentEl.innerHTML?.trim();
       if (html && html.length > 1) {
-        messages.push({ role, html });
+        messages.push({ role, html, images: extractImageSrcs(contentEl) });
       }
     });
 
@@ -110,11 +160,11 @@
       const allMsgs = [];
       humanMsgs.forEach(el => {
         const contentEl = el.querySelector('.prose, [class*="markdown"], [class*="content"]') || el;
-        allMsgs.push({ el, role: 'user', html: contentEl.innerHTML?.trim() });
+        allMsgs.push({ el, role: 'user', html: contentEl.innerHTML?.trim(), images: extractImageSrcs(contentEl) });
       });
       assistantMsgs.forEach(el => {
         const contentEl = el.querySelector('.prose, [class*="markdown"], [class*="content"]') || el;
-        allMsgs.push({ el, role: 'assistant', html: contentEl.innerHTML?.trim() });
+        allMsgs.push({ el, role: 'assistant', html: contentEl.innerHTML?.trim(), images: extractImageSrcs(contentEl) });
       });
 
       // Sort by DOM position
@@ -125,7 +175,7 @@
 
       allMsgs.forEach(m => {
         if (m.html && m.html.length > 1) {
-          messages.push({ role: m.role, html: m.html });
+          messages.push({ role: m.role, html: m.html, images: m.images || [] });
         }
       });
       return messages;
@@ -147,7 +197,7 @@
       const contentEl = el.querySelector('.prose, [class*="markdown"]') || el;
       const html = contentEl.innerHTML?.trim();
       if (html && html.length > 1) {
-        messages.push({ role, html });
+        messages.push({ role, html, images: extractImageSrcs(contentEl) });
       }
     });
 
@@ -164,9 +214,9 @@
           const hasUserIndicator = div.querySelector('[class*="user"], [class*="human"]');
           const hasAssistantIndicator = div.querySelector('[class*="assistant"], [class*="claude"], .prose');
           if (hasUserIndicator) {
-            messages.push({ role: 'user', html: div.innerHTML });
+            messages.push({ role: 'user', html: div.innerHTML, images: extractImageSrcs(div) });
           } else if (hasAssistantIndicator) {
-            messages.push({ role: 'assistant', html: div.innerHTML });
+            messages.push({ role: 'assistant', html: div.innerHTML, images: extractImageSrcs(div) });
           }
         });
       }
@@ -190,10 +240,10 @@
     if (userQueries.length > 0 || modelResponses.length > 0) {
       const allMsgs = [];
       userQueries.forEach(el => {
-        allMsgs.push({ el, role: 'user', html: el.innerHTML?.trim() });
+        allMsgs.push({ el, role: 'user', html: el.innerHTML?.trim(), images: extractImageSrcs(el) });
       });
       modelResponses.forEach(el => {
-        allMsgs.push({ el, role: 'assistant', html: el.innerHTML?.trim() });
+        allMsgs.push({ el, role: 'assistant', html: el.innerHTML?.trim(), images: extractImageSrcs(el) });
       });
       allMsgs.sort((a, b) => {
         const pos = a.el.compareDocumentPosition(b.el);
@@ -201,7 +251,7 @@
       });
       allMsgs.forEach(m => {
         if (m.html && m.html.length > 1) {
-          messages.push({ role: m.role, html: m.html });
+          messages.push({ role: m.role, html: m.html, images: m.images || [] });
         }
       });
       return messages;
@@ -216,7 +266,7 @@
                        el.closest('.user-query, [class*="query"]');
         const html = el.innerHTML?.trim();
         if (html && html.length > 1) {
-          messages.push({ role: isUser ? 'user' : 'assistant', html });
+          messages.push({ role: isUser ? 'user' : 'assistant', html, images: extractImageSrcs(el) });
         }
       });
       return messages;
@@ -230,7 +280,7 @@
       turns.forEach(turn => {
         const text = turn.textContent?.trim();
         if (!text || text.length < 2) return;
-        messages.push({ role: isUser ? 'user' : 'assistant', html: turn.innerHTML });
+        messages.push({ role: isUser ? 'user' : 'assistant', html: turn.innerHTML, images: extractImageSrcs(turn) });
         isUser = !isUser;
       });
     }
@@ -260,6 +310,42 @@
 
   // ── PDF Generation (jsPDF — no iframe/canvas, CSP-safe) ────────
 
+  // Strip emojis and replace with text markers (jsPDF Helvetica can't render Unicode emoji)
+  function stripEmojis(text) {
+    // Replace common emoji patterns with readable markers
+    // Emoji ranges: most emojis are in U+1F000-U+1FAFF, U+2600-U+27BF, U+FE00-U+FE0F, etc.
+    return text
+      .replace(/[\u{1F600}-\u{1F64F}]/gu, '')   // emoticons
+      .replace(/[\u{1F300}-\u{1F5FF}]/gu, '')   // symbols & pictographs
+      .replace(/[\u{1F680}-\u{1F6FF}]/gu, '')   // transport & map
+      .replace(/[\u{1F1E0}-\u{1F1FF}]/gu, '')   // flags
+      .replace(/[\u{2600}-\u{27BF}]/gu, '*')    // misc symbols → bullet
+      .replace(/[\u{1F900}-\u{1F9FF}]/gu, '')   // supplemental symbols
+      .replace(/[\u{1FA00}-\u{1FA6F}]/gu, '')   // chess symbols
+      .replace(/[\u{1FA70}-\u{1FAFF}]/gu, '')   // symbols extended
+      .replace(/[\u{2702}-\u{27B0}]/gu, '*')    // dingbats → bullet
+      .replace(/[\u{FE00}-\u{FE0F}]/gu, '')     // variation selectors
+      .replace(/[\u{200D}]/gu, '')               // zero-width joiner
+      .replace(/[\u{20E3}]/gu, '')               // combining enclosing keycap
+      .replace(/[\u{E0020}-\u{E007F}]/gu, '')   // tags
+      .replace(/\*{2,}/g, ' * ')                 // collapse multiple bullets
+      .replace(/\s{2,}/g, ' ');                  // collapse multiple spaces
+  }
+
+  // Fix spaced-out text caused by CSS letter-spacing in innerText
+  function fixSpacedText(text) {
+    // Detect pattern: single chars separated by spaces like "A I   R i v a l r y"
+    // These occur when headings/bold have letter-spacing CSS
+    return text.replace(/\b([A-Za-z]) ([A-Za-z]) ([A-Za-z]) ([A-Za-z])/g, (match) => {
+      // If we see 4+ single chars separated by spaces, collapse them
+      const collapsed = match.replace(/ /g, '');
+      return collapsed;
+    }).replace(/(?<![a-zA-Z])([A-Za-z])(?: ([A-Za-z])){3,}/g, (match) => {
+      // More robust: collapse any sequence of 4+ spaced single chars
+      return match.replace(/ /g, '');
+    });
+  }
+
   function htmlToPlainText(html) {
     const temp = document.createElement('div');
     temp.innerHTML = html;
@@ -269,24 +355,66 @@
     temp.querySelectorAll(removeSelectors).forEach(el => el.remove());
     temp.querySelectorAll('[aria-hidden="true"]').forEach(el => el.remove());
 
+    // Strip letter-spacing from all elements to prevent spaced-out text in innerText
+    temp.querySelectorAll('*').forEach(el => {
+      el.style.letterSpacing = 'normal';
+      el.style.wordSpacing = 'normal';
+    });
+
+    // Convert headings to bold markers
+    temp.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach(el => {
+      const headingText = el.textContent.trim();
+      el.textContent = '\n' + headingText + '\n';
+    });
+
+    // Convert <strong>/<b> — keep text, just ensure no weird spacing
+    temp.querySelectorAll('strong, b').forEach(el => {
+      el.style.letterSpacing = 'normal';
+    });
+
     // Convert code blocks to indented text
-    temp.querySelectorAll('pre, code').forEach(el => {
+    temp.querySelectorAll('pre').forEach(el => {
       const codeText = el.textContent;
       const indented = codeText.split('\n').map(line => '    ' + line).join('\n');
-      el.textContent = '\n' + indented + '\n';
+      el.textContent = '\n[code]\n' + indented + '\n[/code]\n';
     });
 
-    // Convert list items
-    temp.querySelectorAll('li').forEach((li, i) => {
-      const parent = li.parentElement;
-      const prefix = parent?.tagName === 'OL' ? `${i + 1}. ` : '  - ';
-      li.textContent = prefix + li.textContent.trim();
+    // Inline code
+    temp.querySelectorAll('code').forEach(el => {
+      if (!el.closest('pre')) {
+        el.textContent = '`' + el.textContent + '`';
+      }
     });
 
-    // Get clean text with preserved line breaks
-    let text = temp.innerText || temp.textContent || '';
-    // Collapse excessive blank lines
-    text = text.replace(/\n{3,}/g, '\n\n');
+    // Convert list items with proper numbering
+    temp.querySelectorAll('ol').forEach(ol => {
+      ol.querySelectorAll(':scope > li').forEach((li, i) => {
+        const text = li.textContent.trim();
+        li.textContent = `${i + 1}. ${text}`;
+      });
+    });
+    temp.querySelectorAll('ul').forEach(ul => {
+      ul.querySelectorAll(':scope > li').forEach(li => {
+        const text = li.textContent.trim();
+        li.textContent = `  * ${text}`;
+      });
+    });
+
+    // Use textContent (not innerText) to avoid CSS-influenced spacing
+    let text = temp.textContent || '';
+
+    // Fix any remaining spaced-out text patterns
+    text = fixSpacedText(text);
+
+    // Strip emojis that jsPDF can't render
+    text = stripEmojis(text);
+
+    // Clean up whitespace
+    text = text.replace(/\t/g, '    ');           // tabs to spaces
+    text = text.replace(/\r\n/g, '\n');           // normalize line endings
+    text = text.replace(/\n{3,}/g, '\n\n');       // collapse excessive blank lines
+    text = text.replace(/^ +$/gm, '');            // remove lines with only spaces
+
     return text.trim();
   }
 
@@ -315,54 +443,77 @@
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
 
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const pageHeight = doc.internal.pageSize.getHeight();
+      const pageWidth = doc.internal.pageSize.getWidth();  // 210mm
+      const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
       const margin = 15;
-      const usableWidth = pageWidth - margin * 2;
+      const contentLeft = margin + 5;
+      const textWidth = pageWidth - margin * 2 - 10;  // usable text width
+      const lineHeightFactor = 1.4;
       let y = margin;
 
-      // ── Helper: add text with word wrap and auto page break ──
-      function addText(text, fontSize, color, isBold) {
+      // ── Helper: write lines with auto page break, returns final y ──
+      function writeText(text, fontSize, color, fontStyle) {
         doc.setFontSize(fontSize);
         doc.setTextColor(color[0], color[1], color[2]);
-        if (isBold) {
-          doc.setFont('helvetica', 'bold');
-        } else {
-          doc.setFont('helvetica', 'normal');
-        }
+        doc.setFont('helvetica', fontStyle || 'normal');
 
-        const lines = doc.splitTextToSize(text, usableWidth - 10);
-        const lineHeight = fontSize * 0.5;
+        const lineH = fontSize * 0.3528 * lineHeightFactor; // pt to mm * factor
+        const lines = doc.splitTextToSize(text, textWidth);
 
         for (const line of lines) {
-          if (y + lineHeight > pageHeight - margin) {
+          if (y + lineH > pageHeight - margin) {
             doc.addPage();
             y = margin;
           }
-          doc.text(line, margin + 5, y);
-          y += lineHeight;
+          doc.text(line, contentLeft, y);
+          y += lineH;
         }
       }
 
+      // ── Helper: calculate text height without rendering ──
+      function calcTextHeight(text, fontSize) {
+        doc.setFontSize(fontSize);
+        const lineH = fontSize * 0.3528 * lineHeightFactor;
+        const lines = doc.splitTextToSize(text, textWidth);
+        return lines.length * lineH;
+      }
+
       // ── Header ──
-      doc.setFontSize(18);
+      doc.setFontSize(20);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(51, 51, 51);
       doc.text('ChatSaver Export', pageWidth / 2, y, { align: 'center' });
-      y += 8;
+      y += 9;
 
       doc.setFontSize(10);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(136, 136, 136);
       const date = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-      doc.text(`${platformName} conversation — ${date}`, pageWidth / 2, y, { align: 'center' });
-      y += 5;
+      doc.text(`${platformName} conversation - ${date}`, pageWidth / 2, y, { align: 'center' });
+      y += 4;
 
       // Divider line
       doc.setDrawColor(200, 200, 200);
-      doc.setLineWidth(0.5);
+      doc.setLineWidth(0.3);
       doc.line(margin, y, pageWidth - margin, y);
-      y += 10;
+      y += 8;
+
+      // ── Pre-load all images as base64 ──
+      console.log('ChatSaver: pre-loading images...');
+      const imageCache = new Map();
+      for (const msg of messages) {
+        if (msg.images && msg.images.length > 0) {
+          for (const imgInfo of msg.images) {
+            if (!imageCache.has(imgInfo.src)) {
+              const base64 = await imageToBase64(imgInfo.src);
+              if (base64) {
+                imageCache.set(imgInfo.src, base64);
+              }
+            }
+          }
+        }
+      }
+      console.log('ChatSaver: loaded', imageCache.size, 'images');
 
       // ── Messages ──
       for (const msg of messages) {
@@ -370,36 +521,92 @@
         const label = isUser ? 'YOU' : platformName.toUpperCase();
         const text = htmlToPlainText(msg.html);
 
-        if (!text || text.length < 1) continue;
+        if ((!text || text.length < 1) && (!msg.images || msg.images.length === 0)) continue;
 
-        // Check if we need a new page for the label + some text
+        // Calculate total height for this message block
+        const labelHeight = 8 * 0.3528 * lineHeightFactor + 2;
+        const textHeight = text ? calcTextHeight(text, 9.5) : 0;
+        // Estimate image height contribution
+        let imgTotalHeight = 0;
+        const maxImgWidth = textWidth;
+        if (msg.images) {
+          for (const imgInfo of msg.images) {
+            if (imageCache.has(imgInfo.src)) {
+              const scale = Math.min(maxImgWidth / (imgInfo.width || 200), 1);
+              const imgH = (imgInfo.height || 150) * scale * 0.264583; // px to mm
+              imgTotalHeight += Math.min(imgH, 120) + 4; // cap at 120mm + spacing
+            }
+          }
+        }
+        const blockHeight = labelHeight + textHeight + imgTotalHeight + 8;
+
+        // If block fits on current page, draw background first
+        // If not, we'll draw per-page backgrounds as we go
+        const bgColor = isUser ? [240, 244, 255] : [245, 245, 245];
+        const borderColor = isUser ? [199, 210, 254] : [220, 220, 220];
+        const labelColor = isUser ? [67, 56, 202] : [5, 150, 105];
+
+        // Check if we need a new page before starting
         if (y + 15 > pageHeight - margin) {
           doc.addPage();
           y = margin;
         }
 
-        // Message background
-        const bgColor = isUser ? [240, 244, 255] : [248, 248, 248];
-        const labelColor = isUser ? [67, 56, 202] : [5, 150, 105];
-
-        // Calculate message height (estimate)
-        doc.setFontSize(10);
-        const wrappedLines = doc.splitTextToSize(text, usableWidth - 10);
-        const estimatedHeight = Math.min(wrappedLines.length * 5 + 14, pageHeight - margin * 2);
-
-        // Draw background rectangle
+        // Draw background — either full block or just to page bottom
+        const availableOnPage = pageHeight - margin - y;
+        const bgHeight = Math.min(blockHeight, availableOnPage);
         doc.setFillColor(bgColor[0], bgColor[1], bgColor[2]);
-        doc.setDrawColor(isUser ? 199 : 229, isUser ? 210 : 229, isUser ? 254 : 229);
-        doc.roundedRect(margin, y - 2, usableWidth, Math.min(estimatedHeight, pageHeight - y - margin + 2), 2, 2, 'FD');
+        doc.setDrawColor(borderColor[0], borderColor[1], borderColor[2]);
+        doc.roundedRect(margin, y, pageWidth - margin * 2, bgHeight, 2, 2, 'FD');
+
+        y += 4; // top padding
 
         // Label
-        y += 4;
-        addText(label, 8, labelColor, true);
+        writeText(label, 8, labelColor, 'bold');
         y += 2;
 
-        // Message content
-        addText(text, 10, [30, 30, 30], false);
-        y += 8;
+        // Message text
+        if (text && text.length > 0) {
+          writeText(text, 9.5, [40, 40, 40], 'normal');
+        }
+
+        // Embed images
+        if (msg.images && msg.images.length > 0) {
+          for (const imgInfo of msg.images) {
+            const base64 = imageCache.get(imgInfo.src);
+            if (!base64) continue;
+
+            // Calculate display dimensions (fit within text width, cap height)
+            const origW = imgInfo.width || 200;
+            const origH = imgInfo.height || 150;
+            const scale = Math.min(maxImgWidth / origW, 1);
+            let imgW = origW * scale * 0.264583; // px to mm
+            let imgH = origH * scale * 0.264583;
+
+            // Cap image height at 120mm
+            if (imgH > 120) {
+              const capScale = 120 / imgH;
+              imgW *= capScale;
+              imgH = 120;
+            }
+
+            // Page break if needed
+            if (y + imgH + 4 > pageHeight - margin) {
+              doc.addPage();
+              y = margin;
+            }
+
+            y += 2; // spacing before image
+            try {
+              doc.addImage(base64, 'PNG', contentLeft, y, imgW, imgH);
+              y += imgH + 2; // spacing after image
+            } catch (e) {
+              console.log('ChatSaver: addImage failed:', e.message);
+            }
+          }
+        }
+
+        y += 6; // bottom padding
       }
 
       // Save
