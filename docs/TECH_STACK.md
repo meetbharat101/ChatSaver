@@ -1,26 +1,33 @@
-# Tech Stack
+# ChatSaver — Tech Stack
 
 ## Core Technologies
--   **Runtime:** Chrome Extension Manifest V3
--   **Language:** Vanilla JavaScript (ES2022 Modules)
--   **Build Tooling:** None (Raw / Native support) *or* minimal Vite for testing only.
+- **Runtime:** Chrome Extension Manifest V3
+- **Language:** Vanilla JavaScript (ES2022)
+- **Build Tooling:** None (raw JS, no bundlers)
 
-## AI & ML
--   **Library:** [Transformers.js](https://huggingface.co/docs/transformers.js) (v2.x or v3.x alpha)
-    -   *Why:* Runs PyTorch models directly in the browser via WASM/WebGPU.
--   **Model:** `Xenova/whisper-tiny`
-    -   *Why:* ~40MB size. Runs on almost any CPU. Good enough for simple dictation.
-    -   *Fallback:* `int8` quantization is mandatory for speed.
+## PDF Generation
+- **Library:** [html2pdf.js](https://github.com/eKoopmans/html2pdf.js)
+  - Bundles `html2canvas` (renders HTML to canvas) + `jsPDF` (canvas to PDF)
+  - Loaded as a bundled script in the content script context
 
-## Audio & Permissions
-- **Capture Location:** Audio is captured in a visible permissions page (`permissions.html`) and handled in the offscreen document (`offscreen.js`). Popups cannot reliably request `getUserMedia`.
-- **Offscreen Reason:** `chrome.offscreen.createDocument` is created with `USER_MEDIA` and `WORKERS` reasons so `offscreen.js` can access the microphone and host heavy model work.
-- **Message Protocol:** `popup.js` → `service-worker.js` → `offscreen.js` using explicit `OFFSCREEN_` prefixed messages to avoid broadcast collisions.
+## DOM Parsing
+- Native DOM APIs (`querySelector`, `querySelectorAll`)
+- Platform-specific CSS selectors for ChatGPT, Claude, and Gemini
+- Fallback selectors for resilience against minor DOM changes
+
+## Extension Architecture
+```
+Popup (UI) <-> Service Worker (Router) <-> Content Script (DOM Access)
+```
 
 ## State & Storage
--   **Persistence:** `chrome.storage.local`
--   **Messaging:** `chrome.runtime.sendMessage` (One-time requests)
+- `chrome.storage.local` for user preferences (if needed)
+- `chrome.runtime.sendMessage` for one-time message passing
+
+## Permissions
+- `activeTab` — access the current tab
+- `scripting` — inject content scripts on demand
 
 ## Testing
--   **Framework:** `Vitest`
--   **Environment:** `JSDOM` (for simulating UI interactions in tests)
+- Manual cross-platform verification
+- No automated test framework needed for MVP

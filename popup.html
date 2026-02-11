@@ -3,35 +3,131 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>VibeCoding</title>
+  <title>ChatSaver</title>
   <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
     body {
-      width: 300px;
-      padding: 16px;
+      width: 320px;
+      padding: 20px;
       font-family: system-ui, -apple-system, sans-serif;
+      background: #fafafa;
+      color: #1a1a1a;
     }
-    button {
-      padding: 8px 16px;
-      margin: 8px 0;
-      cursor: pointer;
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
     }
-    #status {
-      margin-top: 12px;
-      padding: 8px;
-      background: #f0f0f0;
-      border-radius: 4px;
+    .header h1 {
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .platform-badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #e0e0e0;
+      color: #666;
+    }
+    .platform-badge.chatgpt { background: #10a37f20; color: #10a37f; }
+    .platform-badge.claude { background: #d4a27420; color: #b8860b; }
+    .platform-badge.gemini { background: #4285f420; color: #4285f4; }
+
+    .status-area {
+      padding: 12px;
+      background: #fff;
+      border: 1px solid #e5e5e5;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #555;
+    }
+    .status-area.error {
+      border-color: #f5c6cb;
+      background: #fff5f5;
+      color: #c0392b;
+    }
+    .status-area.success {
+      border-color: #c3e6cb;
+      background: #f0fff4;
+      color: #27ae60;
+    }
+
+    #downloadBtn {
+      width: 100%;
+      padding: 12px;
       font-size: 14px;
+      font-weight: 600;
+      color: #fff;
+      background: #2563eb;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    #downloadBtn:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+    #downloadBtn:disabled {
+      background: #a0aec0;
+      cursor: not-allowed;
+    }
+
+    .progress-bar {
+      width: 100%;
+      height: 4px;
+      background: #e5e5e5;
+      border-radius: 2px;
+      margin-top: 12px;
+      overflow: hidden;
+      display: none;
+    }
+    .progress-bar.active {
+      display: block;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: #2563eb;
+      border-radius: 2px;
+      transition: width 0.3s ease;
+    }
+
+    #loginLink {
+      display: none;
+      margin-top: 10px;
+      text-align: center;
+    }
+    #loginLink a {
+      color: #2563eb;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    #loginLink a:hover {
+      text-decoration: underline;
     }
   </style>
 </head>
 <body>
-  <h1>VibeCoding</h1>
-  <button id="pingBtn">Ping</button>
-  <div style="margin-top: 16px;">
-    <button id="recordBtn">🎤 Record</button>
-    <button id="stopBtn" disabled>⏹ Stop</button>
+  <div class="header">
+    <h1>ChatSaver</h1>
+    <span id="platformBadge" class="platform-badge">Detecting...</span>
   </div>
-  <div id="status">Ready</div>
+  <div id="statusArea" class="status-area">Checking current page...</div>
+  <div id="loginLink"><a id="loginAnchor" href="#" target="_blank">Go to login page</a></div>
+  <button id="downloadBtn" disabled>Download as PDF</button>
+  <div id="progressBar" class="progress-bar">
+    <div id="progressFill" class="progress-fill"></div>
+  </div>
   <script src="popup.js"></script>
 </body>
 </html>
